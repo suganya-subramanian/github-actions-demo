@@ -1,0 +1,10 @@
+
+{
+  "name": "github-actions-demo",
+  "version": "1.0.0",
+  "description": "A simple application for GitHub Actions CI demo",
+  "scripts": {
+    "test": "node --test"
+  }
+}
+
