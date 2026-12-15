@@ -1,12 +1,7 @@
-
-name: GitHub Actions CI Pipeline
+name: GitHub Actions CI/CD Pipeline
 
 on:
   push:
-    branches:
-      - main
-
-  pull_request:
     branches:
       - main
 
@@ -16,9 +11,10 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
-    name: Build and Test Application
-    runs-on: ubuntu-latest
+
+  build-and-push:
+    name: Build, Test and Push Docker Image
+    runs-on: self-hosted
 
     steps:
       - name: Checkout Source Code
@@ -36,5 +32,33 @@ jobs:
         run: npm test
 
       - name: Build Docker Image
-        run: docker build -t github-actions-demo:latest .
+        run: |
+          docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/github-actions-demo:${{ github.sha }} .
+          docker tag ${{ secrets.DOCKERHUB_USERNAME }}/github-actions-demo:${{ github.sha }} ${{ secrets.DOCKERHUB_USERNAME }}/github-actions-demo:latest
 
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push Docker Image
+        run: |
+          docker push ${{ secrets.DOCKERHUB_USERNAME }}/github-actions-demo:${{ github.sha }}
+          docker push ${{ secrets.DOCKERHUB_USERNAME }}/github-actions-demo:latest
+
+  deploy-to-k3s:
+    name: Deploy Application to Kubernetes
+    runs-on: self-hosted
+    needs: build-and-push
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Deploy Application
+        run: |
+          kubectl create namespace github-actions-demo --dry-run=client -o yaml | kubectl apply -f -
+          kubectl apply -f k8s/
+          kubectl set image deployment/github-actions-demo app=${{ secrets.DOCKERHUB_USERNAME }}/github-actions-demo:${{ github.sha }} -n github-actions-demo
+          kubectl rollout status deployment/github-actions-demo -n github-actions-demo --timeout=180s
